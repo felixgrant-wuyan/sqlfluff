@@ -2407,6 +2407,76 @@ class TruncateTablesStatementSegment(BaseSegment):
     )
 
 
+class OptimizeDeduplicateClauseSegment(BaseSegment):
+    """The `DEDUPLICATE` clause of an `OPTIMIZE TABLE` statement.
+
+    As specified in
+    https://clickhouse.com/docs/sql-reference/statements/optimize
+    """
+
+    type = "optimize_deduplicate_clause"
+
+    match_grammar: Matchable = Sequence(
+        "DEDUPLICATE",
+        Sequence(
+            "BY",
+            OneOf(
+                # `*`, `COLUMNS('regex')`, optionally narrowed by EXCEPT.
+                Sequence(
+                    OneOf(
+                        Ref("StarSegment"),
+                        Sequence("COLUMNS", Bracketed(Ref("QuotedLiteralSegment"))),
+                    ),
+                    Ref("ExceptClauseSegment", optional=True),
+                ),
+                # An explicit list of columns.
+                Delimited(Ref("ColumnReferenceSegment")),
+            ),
+            optional=True,
+        ),
+    )
+
+
+class OptimizeTableStatementSegment(BaseSegment):
+    """An `OPTIMIZE TABLE` statement.
+
+    As specified in
+    https://clickhouse.com/docs/sql-reference/statements/optimize
+    """
+
+    type = "optimize_table_statement"
+
+    match_grammar: Matchable = Sequence(
+        "OPTIMIZE",
+        "TABLE",
+        Ref("TableReferenceSegment"),
+        Sequence(
+            OneOf(
+                # The DRY RUN form is documented as incompatible with the
+                # PARTITION and FINAL/FORCE clauses, so it's a separate branch.
+                Sequence(
+                    "DRY",
+                    "RUN",
+                    "PARTS",
+                    Delimited(Ref("QuotedLiteralSegment")),
+                    Ref("OptimizeDeduplicateClauseSegment", optional=True),
+                    Sequence("CLEANUP", optional=True),
+                ),
+                # Standard form.
+                Sequence(
+                    Ref("OnClusterClauseSegment", optional=True),
+                    Sequence(
+                        "PARTITION", Ref("PartitionExpressionGrammar"), optional=True
+                    ),
+                    OneOf("FINAL", "FORCE", optional=True),
+                    Ref("OptimizeDeduplicateClauseSegment", optional=True),
+                ),
+            ),
+            optional=True,
+        ),
+    )
+
+
 class DropTableStatementSegment(ansi.DropTableStatementSegment):
     """A `DROP TABLE` statement.
 
@@ -3462,6 +3532,7 @@ class StatementSegment(ansi.StatementSegment):
             Ref("ExchangeDictionariesStatementSegment"),
             Ref("TruncateDatabaseStatementSegment"),
             Ref("TruncateTablesStatementSegment"),
+            Ref("OptimizeTableStatementSegment"),
             Ref("CreateHypotheticalProjectionStatementSegment"),
             Ref("DropHypotheticalProjectionStatementSegment"),
             Ref("DropAllHypotheticalProjectionsStatementSegment"),
